@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kcalendar Lists</string>
+    <string name="widget_name">Kcalendar list</string>
+    <string name="widget_description">One of your Kcalendar lists. Tick items off right from your home screen.</string>
+    <string name="widget_loading">Loading your list…</string>
+</resources>
