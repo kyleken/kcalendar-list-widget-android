@@ -65,17 +65,35 @@ The layout matches the wall display's list section:
 
 Changes made elsewhere (the wall display, the web app, Alexa) show up on the next of these.
 
-### Offline and errors
+### At the store with no signal
 
-The widget keeps the last copy of the list, so it still shows something with no connection. A
-line in red under the title says what went wrong:
+You can keep ticking items with no signal at all.
+
+- Every tick is saved on the phone straight away and stays ticked on the widget.
+- A grey line under the title shows what's happening: **No signal · list from 6:42 PM · 3 ticks
+  will sync**, or **2 ticks waiting to sync** while they're being sent.
+- When the phone has a connection to Kcalendar again (home Wi-Fi, or Tailscale), the ticks are
+  sent on their own in the background. You don't need to open the app or touch the widget.
+- If you tick and then untick the same item offline, nothing is sent for it.
+- Ticked items stay saved even if the phone restarts.
+
+Make sure the list has loaded once with a connection before you go (opening the app or tapping ↻
+at home does it). The widget then shows that copy in the store.
+
+Adding items and **Clear ticked** need a connection; they say so if there isn't one.
+
+On mobile data without Tailscale the phone is online but can't reach Kcalendar, so ticks wait
+until you're home (or until Tailscale is on). The widget tries again every few minutes.
+
+### Errors
+
+A red line under the title means something needs you:
 
 | Message | Meaning |
 | --- | --- |
-| Can't reach Kcalendar… | The phone isn't on your home Wi-Fi or Tailscale, or Kcalendar is down. A tick you just made is undone. |
-| Signed out. Tap to sign in. | The sign-in ran out or was removed in Kcalendar. Tap the message to sign in again. |
+| Signed out. Tap to sign in. | The sign-in ran out or was removed in Kcalendar. Tap the message to sign in again. Ticks made meanwhile are kept and sent after you sign in. |
 | That list was deleted. | The list no longer exists. Tap the widget to choose another. |
-| Kcalendar's own message | Something Kcalendar refused, for example a role that can't change lists. |
+| Kcalendar's own message | Kcalendar refused a change, for example for a role that can't change lists. That tick is dropped. |
 
 ## Use the app
 
@@ -83,7 +101,7 @@ line in red under the title says what went wrong:
 - In a list:
   - Type an item in the box and tap **Add**. Kcalendar reads amounts and picks the aisle, so
     "2 lb chicken" becomes "Chicken, 2 lb" under Meat & seafood.
-  - Tap an item or its checkbox to tick it.
+  - Tap an item or its checkbox to tick it. This works offline too, the same as on the widget.
   - **Clear n ticked** removes ticked items (needs a role that can edit content in Kcalendar).
   - **Put on home screen** adds a widget for this list.
 - **Sign out** is in the top bar of the lists screen.
@@ -92,7 +110,7 @@ Anything you change in the app also updates the widgets showing that list.
 
 ## Troubleshooting
 
-**"Can't reach Kcalendar" at home.**
+**"No signal" at home.**
 Check the address in a browser on the phone. If `umbrel.local` doesn't load, use the Umbrel's IP
 address instead (your router's list of connected devices shows it). Make sure the address includes the port,
 `:18070`.

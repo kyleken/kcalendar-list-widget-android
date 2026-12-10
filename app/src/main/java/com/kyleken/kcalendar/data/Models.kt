@@ -84,6 +84,19 @@ data class ListDetail(
     /** Ticked items, in the order the wall display's "In the cart" section shows them. */
     fun checkedItems(): List<ListItem> = sortLikeKcalendar(items.filter { it.checked }).reversed()
 
+    /** This list with one item ticked or unticked, and the counts updated. */
+    fun withChecked(itemId: String, checked: Boolean): ListDetail {
+        var open = summary.open
+        var done = summary.done
+        val changed = items.map {
+            if (it.id == itemId && it.checked != checked) {
+                if (checked) { open--; done++ } else { open++; done-- }
+                it.copy(checked = checked)
+            } else it
+        }
+        return copy(summary = summary.copy(open = open.coerceAtLeast(0), done = done.coerceAtLeast(0)), items = changed)
+    }
+
     /** Kcalendar's sortItems: aisle order, then when added, then name. */
     private fun sortLikeKcalendar(list: List<ListItem>): List<ListItem> {
         val order = categories.associate { it.id to it.sortOrder }

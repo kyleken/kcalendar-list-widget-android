@@ -46,6 +46,8 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextDecoration
 import androidx.glance.text.TextStyle
 import com.kyleken.kcalendar.R
+import java.text.DateFormat
+import java.util.Date
 import com.kyleken.kcalendar.data.Kc
 import com.kyleken.kcalendar.data.ListDetail
 import com.kyleken.kcalendar.data.ListItem
@@ -116,15 +118,24 @@ private fun Content(state: Preferences, chooseList: Action) {
                 )
             }
         } else {
-            ListBody(detail, listId, error, state[WidgetKeys.showDone] ?: false)
+            ListBody(detail, listId, error, statusLine(state), state[WidgetKeys.showDone] ?: false)
         }
     }
 }
 
 @Composable
-private fun ListBody(detail: ListDetail?, listId: String, error: String?, showDone: Boolean) {
+private fun ListBody(detail: ListDetail?, listId: String, error: String?, status: String?, showDone: Boolean) {
     Column(modifier = GlanceModifier.fillMaxSize()) {
         Header(detail, listId)
+
+        if (error == null && status != null) {
+            Text(
+                text = status,
+                modifier = GlanceModifier.padding(bottom = 4.dp),
+                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
+                maxLines = 2,
+            )
+        }
 
         if (error != null) {
             Text(
@@ -168,6 +179,20 @@ private fun ListBody(detail: ListDetail?, listId: String, error: String?, showDo
             }
         }
     }
+}
+
+/**
+ * A quiet grey line under the title about connection and sync, or null when all is well:
+ * "No signal · list from 6:42 PM · 3 ticks will sync" or "2 ticks waiting to sync".
+ */
+private fun statusLine(state: Preferences): String? {
+    val waiting = state[WidgetKeys.pending] ?: 0
+    val ticks = if (waiting == 1) "1 tick" else "$waiting ticks"
+    if (state[WidgetKeys.offline] == true) {
+        val at = state[WidgetKeys.fetchedAt]?.let { " · list from " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } ?: ""
+        return "No signal$at" + if (waiting > 0) " · $ticks will sync" else ""
+    }
+    return if (waiting > 0) "$ticks waiting to sync" else null
 }
 
 /** One row of the widget's list: an aisle heading, an item, or the "In the cart" heading. */

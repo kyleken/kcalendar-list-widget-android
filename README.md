@@ -12,13 +12,14 @@ headings in store order, and ticked items folded away in an "In the cart" sectio
 
 - **One widget per list.** Add as many as you like, each showing a different list. Resize freely;
   long lists scroll.
-- **Tick from the home screen.** The tick shows at once and is saved to Kcalendar. If it can't be
-  saved (no connection, signed out), it goes back and the widget says why.
+- **Tick from the home screen.** The tick shows at once and is saved to Kcalendar, now or as soon
+  as there's a connection.
 - **Same layout as the wall display.** Aisle headings, the same item order, "2 lb" / "×3" amounts,
   and a foldable "In the cart (n)" section.
 - **Stays current.** Refreshes when you tap ↻, tick something or open the app, and about every
   30 minutes on its own.
-- **Works offline.** Keeps the last copy of the list and shows it until it can refresh.
+- **Works with no signal.** Shows the last copy of the list, keeps every tick you make, and sends
+  them to Kcalendar on its own once you're back in range. Handy in stores with bad reception.
 - **A small companion app** to sign in, browse your lists, add items ("2 lb chicken"), clear
   ticked items and put a list on your home screen.
 - **No changes to Kcalendar.** It uses the same API as Kcalendar's web app.
@@ -54,7 +55,7 @@ headings in store order, and ticked items folded away in an "In the cart" sectio
 
 | Path | What it holds |
 | --- | --- |
-| `app/src/main/java/com/kyleken/kcalendar/data/` | Kcalendar API client, saved sign-in, list models and sorting |
+| `app/src/main/java/com/kyleken/kcalendar/data/` | Kcalendar API client, saved sign-in, list models and sorting, offline queue and background sync |
 | `app/src/main/java/com/kyleken/kcalendar/widget/` | The Glance widget, its tick/refresh/fold actions, widget sync |
 | `app/src/main/java/com/kyleken/kcalendar/ui/` | Sign-in, lists and list screens; the "choose a list" screen for new widgets |
 | `app/src/main/res/xml/list_widget_info.xml` | Widget size, refresh period, reconfigure setting |
@@ -63,5 +64,5 @@ headings in store order, and ticked items folded away in an "In the cart" sectio
 
 ## Tech
 
-Kotlin, Jetpack Compose (Material 3) for the app, Jetpack Glance for the widget, OkHttp for
-networking. minSdk 26, targetSdk 35.
+Kotlin, Jetpack Compose (Material 3) for the app, Jetpack Glance for the widget, WorkManager for
+background sync, OkHttp for networking. minSdk 26, targetSdk 35.

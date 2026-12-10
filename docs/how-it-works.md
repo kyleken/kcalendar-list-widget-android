@@ -20,6 +20,7 @@
 | --- | --- |
 | `data/KcApi.kt` | The HTTP client for Kcalendar's API. Sends the session and CSRF cookies by hand, turns errors into readable messages. |
 | `data/Kc.kt` | The saved sign-in (server address, session token, the app's CSRF token) in private SharedPreferences. |
+| `data/Offline.kt` | Ticks waiting to reach Kcalendar (`Pending`), the saved copy of each list (`ListCache`), and the background sender (`SyncWorker`). |
 | `data/Models.kt` | List and item models parsed from Kcalendar's JSON; aisle grouping and sorting that mirror the wall display. |
 | `widget/ListWidget.kt` | The widget's UI and its receiver. Decides when to refresh before drawing. |
 | `widget/WidgetSync.kt` | Per-widget saved state, fetching a list into a widget, refreshing all widgets. |
@@ -60,7 +61,11 @@ The session lasts 30 days and is renewed whenever it's used, so a widget that re
 30 minutes keeps it alive. A `401` from any call other than sign-in means the session is gone:
 the app forgets it and asks to sign in again.
 
-Requests carry the user agent `KcalendarLists/0.1 (Android)`, which Kcalendar shows as
+> **Outside access (Kcalendar 0.7.0, Tailscale Funnel) is not supported yet.** Requests from
+> outside use different cookie names (`__Secure-kc_*`) and a one-time code from home for new
+> devices, which this app doesn't handle. Use the home address or the Tailscale address.
+
+Requests carry the user agent `KcalendarLists/0.3 (Android)`, which Kcalendar shows as
 "browser on Android" in its list of signed-in browsers.
 
 ### Plain http
@@ -82,6 +87,9 @@ two different lists:
 | `triedAt` | When the widget last asked Kcalendar (ms). |
 | `error` | A message to show under the title, if any. |
 | `showDone` | Whether the "In the cart" section is open (folded by default). |
+| `fetchedAt` | When the list was last fetched successfully (ms), shown when offline. |
+| `offline` | True while Kcalendar can't be reached. |
+| `pending` | How many ticks on this list are waiting to be sent. |
 
 ### Refreshing
 
@@ -94,14 +102,40 @@ Android allows), and whenever the app asks. Each time it redraws, `ListWidget.pr
 
 The app also refreshes every widget when it opens and after any change made in the app.
 
-### Ticking an item
+### Ticking an item (and offline)
 
-`ToggleItemAction`:
+Ticks never wait on the network, so they work with no signal:
 
-1. Changes the saved copy at once and redraws, so the tick appears without waiting.
-2. Sends `PATCH /list-items/:id` to Kcalendar.
-3. On success, refetches the list and redraws every widget showing the same list.
-4. On failure, puts the tick back and shows the reason.
+1. `ToggleItemAction` saves the tick in `Pending` (the app's private storage), changes the
+   widget's copy and redraws. That's all it does, because a widget tap must finish quickly.
+2. It asks WorkManager to run `SyncWorker` as soon as the phone has a connection
+   (`ExistingWorkPolicy.REPLACE`, so a new tick sends right away).
+3. `SyncWorker` sends the waiting ticks oldest first (`PATCH /list-items/:id`), then refreshes
+   every widget. If Kcalendar still can't be reached, it queues itself again in 3 minutes, which
+   covers being on mobile data without Tailscale (online, but Kcalendar unreachable).
+
+`Pending` keeps only the latest wanted state per item, so tick-then-untick offline sends nothing
+new (the `PATCH` is idempotent anyway). A change made while one is being sent is never lost: an
+entry is removed only if it hasn't changed since it was read.
+
+Every refresh (widget or app) first sends what's waiting, then fetches the list and lays the
+still-waiting ticks over Kcalendar's copy (`Pending.overlay`), so the screen always shows what you
+ticked. If sending finds no connection, the fetch is skipped and the widget is marked offline,
+showing its saved copy.
+
+What happens to a waiting tick:
+
+| Kcalendar answers | Result |
+| --- | --- |
+| OK | Removed from the queue. |
+| No connection / timeout | Kept; sending stops until next time. |
+| 401 (signed out) | Kept; sent after you sign in again. |
+| 404 (item deleted meanwhile) | Dropped quietly. |
+| Anything else (for example 403 for a role that can't change lists) | Dropped, and the reason is shown. |
+
+`ListCache` saves the last copy of every list fetched by a widget or the app, so the app's list
+screen also works offline. Adding items and clearing ticked items are not queued; they need a
+connection.
 
 ### "Tap to choose a list"
 

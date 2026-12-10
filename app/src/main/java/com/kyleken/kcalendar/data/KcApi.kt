@@ -18,6 +18,9 @@ open class KcException(message: String, val status: Int = 0) : Exception(message
 /** No sign-in, or the sign-in has run out (Kcalendar keeps one for 30 days after last use). */
 class NotSignedInException : KcException("Sign in to Kcalendar again.", 401)
 
+/** Kcalendar couldn't be reached at all (no signal, not on home Wi-Fi or Tailscale, server down). */
+class OfflineException : KcException("Can't reach Kcalendar. Check that you're on your home Wi-Fi or Tailscale.", 0)
+
 /**
  * Talks to Kcalendar's API (/api/v1).
  *
@@ -81,7 +84,8 @@ class KcApi(
     private fun send(method: String, path: String, body: JSONObject? = null): String =
         call(method, path, body).use { res ->
             if (!res.isSuccessful) throw errorFrom(res)
-            res.body?.string().orEmpty()
+            // The connection can still drop while the answer is coming in.
+            try { res.body?.string().orEmpty() } catch (e: IOException) { throw OfflineException() }
         }
 
     private fun call(method: String, path: String, body: JSONObject?, signedInCall: Boolean = true): Response {
@@ -96,13 +100,13 @@ class KcApi(
             .header("x-csrf-token", csrfToken)
             .header("Accept", "application/json")
             // Kcalendar names signed-in devices from this ("browser on Android").
-            .header("User-Agent", "KcalendarLists/0.1 (Android)")
+            .header("User-Agent", "KcalendarLists/0.3 (Android)")
             .method(method, body?.toString()?.toRequestBody(JSON))
             .build()
         return try {
             client.newCall(req).execute()
         } catch (e: IOException) {
-            throw KcException("Can't reach Kcalendar. Check that you're on your home Wi-Fi or Tailscale.")
+            throw OfflineException()
         }
     }
 

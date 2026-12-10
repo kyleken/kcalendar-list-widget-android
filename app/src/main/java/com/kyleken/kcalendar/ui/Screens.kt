@@ -60,16 +60,22 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.kyleken.kcalendar.data.Kc
 import com.kyleken.kcalendar.data.KcException
+import com.kyleken.kcalendar.data.ListCache
 import com.kyleken.kcalendar.data.ListDetail
 import com.kyleken.kcalendar.data.ListItem
 import com.kyleken.kcalendar.data.ListSummary
 import com.kyleken.kcalendar.data.NotSignedInException
+import com.kyleken.kcalendar.data.OfflineException
+import com.kyleken.kcalendar.data.Pending
+import com.kyleken.kcalendar.data.SyncWorker
 import com.kyleken.kcalendar.widget.ListWidgetReceiver
 import com.kyleken.kcalendar.widget.WidgetSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
 
 /** Work that should finish even if the screen closes, such as redrawing widgets. */
 val AppScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -246,21 +252,62 @@ fun ListsScreen(
 fun ListScreen(listId: String, onBack: () -> Unit, onSignedOut: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var detail by remember { mutableStateOf<ListDetail?>(null) }
+    // Start from the saved copy (with any ticks made offline), so the list shows even with no signal.
+    var detail by remember {
+        mutableStateOf(ListCache.get(ctx, listId)?.let { runCatching { ListDetail.fromJson(Pending.overlay(ctx, listId, it)) }.getOrNull() })
+    }
     var error by remember { mutableStateOf<String?>(null) }
+    var offline by remember { mutableStateOf(false) }
+    var waiting by remember { mutableIntStateOf(Pending.count(ctx, listId)) }
     var newItem by remember { mutableStateOf("") }
     var reload by remember { mutableIntStateOf(0) }
     // Folded by default, like the wall display.
     var showDone by remember { mutableStateOf(false) }
 
-    /** Runs a change against Kcalendar, then reloads the list here and on the widgets. */
+    /** Sends ticks made offline, then loads the list from Kcalendar (or keeps the saved copy). */
+    suspend fun load() {
+        val flush = Pending.flush(ctx)
+        try {
+            if (flush.offline) throw OfflineException()
+            val json = Kc.api(ctx).listJson(listId)
+            ListCache.save(ctx, listId, json)
+            detail = ListDetail.fromJson(Pending.overlay(ctx, listId, json))
+            offline = false
+            error = flush.rejected
+        } catch (e: OfflineException) {
+            offline = true
+        } catch (e: NotSignedInException) {
+            Kc.forgetSession(ctx)
+            onSignedOut()
+        } catch (e: KcException) {
+            error = e.message
+        }
+        waiting = Pending.count(ctx, listId)
+        if (Pending.count(ctx) > 0) SyncWorker.schedule(ctx)
+    }
+
+    /** Ticks or unticks: saved on the phone at once, sent now or when there's signal. */
+    fun tick(item: ListItem, checked: Boolean) {
+        Pending.add(ctx, listId, item.id, checked)
+        detail = detail?.withChecked(item.id, checked)
+        waiting = Pending.count(ctx, listId)
+        scope.launch {
+            load()
+            refreshWidgets(ctx, listId)
+        }
+    }
+
+    /** Adding and clearing need Kcalendar itself, so they wait for a connection. */
     fun change(block: suspend () -> Unit) {
         scope.launch {
             error = null
             try {
                 block()
-                detail = ListDetail.fromJson(Kc.api(ctx).listJson(listId))
+                load()
                 refreshWidgets(ctx, listId)
+            } catch (e: OfflineException) {
+                offline = true
+                error = "That needs a connection. Ticking items works offline."
             } catch (e: NotSignedInException) {
                 Kc.forgetSession(ctx)
                 onSignedOut()
@@ -270,7 +317,7 @@ fun ListScreen(listId: String, onBack: () -> Unit, onSignedOut: () -> Unit) {
         }
     }
 
-    LaunchedEffect(reload) { change {} }
+    LaunchedEffect(reload) { load() }
 
     fun add() {
         val text = newItem.trim()
@@ -306,10 +353,33 @@ fun ListScreen(listId: String, onBack: () -> Unit, onSignedOut: () -> Unit) {
                 Button(onClick = { add() }, enabled = newItem.isNotBlank()) { Text("Add") }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+            val ticks = if (waiting == 1) "1 tick" else "$waiting ticks"
+            val status = when {
+                offline && detail == null -> null
+                offline -> "No signal. Showing the list from " +
+                    DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ListCache.savedAt(ctx, listId))) +
+                    if (waiting > 0) ". $ticks will sync when you're back online." else ". Ticks you make are saved and sync later."
+                waiting > 0 -> "$ticks waiting to sync."
+                else -> null
+            }
+            status?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
 
             val d = detail
             if (d == null) {
-                Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { CircularProgressIndicator() }
+                Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) {
+                    if (offline) {
+                        Text("No signal, and this list isn't saved on the phone yet. Open it once with a connection and it will work offline after that.")
+                    } else {
+                        CircularProgressIndicator()
+                    }
+                }
             } else {
                 LazyColumn(Modifier.weight(1f)) {
                     if (d.items.isEmpty()) {
@@ -326,7 +396,7 @@ fun ListScreen(listId: String, onBack: () -> Unit, onSignedOut: () -> Unit) {
                                 )
                             }
                         }
-                        items(g.items, key = { it.id }) { item -> ItemRow(item, { b -> change(b) }, listId) }
+                        items(g.items, key = { it.id }) { item -> ItemRow(item) { i, c -> tick(i, c) } }
                     }
                     val done = d.checkedItems()
                     if (done.isNotEmpty()) {
@@ -339,7 +409,7 @@ fun ListScreen(listId: String, onBack: () -> Unit, onSignedOut: () -> Unit) {
                                     .padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
                             )
                         }
-                        if (showDone) items(done, key = { it.id }) { item -> ItemRow(item, { b -> change(b) }, listId) }
+                        if (showDone) items(done, key = { it.id }) { item -> ItemRow(item) { i, c -> tick(i, c) } }
                     }
                 }
                 HorizontalDivider()
@@ -358,18 +428,17 @@ fun ListScreen(listId: String, onBack: () -> Unit, onSignedOut: () -> Unit) {
 }
 
 @Composable
-private fun ItemRow(item: ListItem, change: (suspend () -> Unit) -> Unit, listId: String) {
-    val ctx = LocalContext.current
+private fun ItemRow(item: ListItem, onTick: (ListItem, Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { change { Kc.api(ctx).setChecked(item.id, !item.checked) } }
+            .clickable { onTick(item, !item.checked) }
             .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(
             checked = item.checked,
-            onCheckedChange = { c -> change { Kc.api(ctx).setChecked(item.id, c) } },
+            onCheckedChange = { c -> onTick(item, c) },
         )
         Text(
             item.label,

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 (2026-12-09)
+
+- Works with no signal. Ticks made on the widget or in the app are saved on the phone straight away
+  and sent to Kcalendar on their own once there's a connection again, in the background, even
+  after a restart. Before, a tick with no signal was undone.
+- The widget shows a grey status line when offline or while ticks are waiting:
+  "No signal · list from 6:42 PM · 3 ticks will sync".
+- The app's list screen shows the last saved copy of a list when offline.
+- Adding items and clearing ticked items say they need a connection instead of failing silently.
+
 ## 0.2.0 (2026-12-03)
 
 - The widget and the app now lay lists out like the wall display: items grouped under aisle
